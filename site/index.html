@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>台股判斷小幫手</title>
+<meta name="claude:search" content="台股判斷工具。輸入股票代號，顯示適不適合長期存股、當天沖銷、零股短線，逐條列出理由，附趨勢圖講解、停損試算與新聞影響推測。手機版面，深淺色都有。">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 12l4-5 3 3 5-7' fill='none' stroke='%231f5fbf' stroke-width='2'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a href="#" class="brand">台股判斷小幫手</a><span id="date"></span></header>
+<main>
+  <div class="search">
+    <label for="q" class="sr">股票代號或名稱</label>
+    <input id="q" type="search" placeholder="輸入代號或名稱，例如 3005、神基" autocomplete="off" enterkeyhint="search">
+    <ul id="hits" hidden></ul>
+  </div>
+  <div id="view"><p class="muted">載入中…</p></div>
+</main>
+<footer>
+  <p>資料來自證交所、櫃買中心每日公開資料與 Yahoo 股市新聞，只有收盤價，不是即時價。結果是用固定規則算出來的，不保證賺錢，也不是投資建議。</p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

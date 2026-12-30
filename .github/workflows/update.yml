@@ -1,0 +1,60 @@
+name: 每日更新股票資料
+
+on:
+  schedule:
+    - cron: "37 10 * * 1-5"   # 台灣時間週一到週五 18:37，收盤資料都公布之後
+  workflow_dispatch:          # 也可以在 Actions 頁面手動按
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write              # 只用來避免 GitHub 60 天沒更新就暫停排程
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: 讀回之前抓過的資料
+        uses: actions/cache/restore@v6
+        with:
+          path: cache
+          key: stock-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: stock-
+      - name: 第一次執行時，用附上的歷史資料
+        run: test -f cache/end.json || tar -xf seed.tar.xz
+      - name: 爬蟲
+        run: python crawler/fetch.py || echo "::warning::這次抓不到新資料，網站會沿用上次的資料日期"
+      - name: 計算判斷並抓新聞
+        run: python crawler/build.py
+      - name: 存起來給明天用
+        uses: actions/cache/save@v6
+        with:
+          path: cache
+          key: stock-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: public
+      - id: deploy
+        uses: actions/deploy-pages@v5
+      - name: 保持排程不被暫停
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/update.yml/enable" || true
