@@ -219,7 +219,8 @@ def ready(d):
         time.sleep(1.5)
         t = j.get("tables") or []
         data = j.get("data") if i is None else (t[i].get("data") if len(t) > i else None)
-        if not data or len(data) < 300:
+        # 當沖統計的第一張表是全市場合計，合計出來才代表當天統計完成
+        if not data or len(data) < 300 or (i == 1 and not t[0].get("data")):
             print(d, "資料還沒公布齊全，改用前一個交易日", flush=True)
             return False
     return True
