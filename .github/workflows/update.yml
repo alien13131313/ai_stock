@@ -42,7 +42,7 @@ jobs:
       - name: 爬蟲
         run: python crawler/fetch.py || echo "::warning::這次抓不到新資料，網站會沿用上次的資料日期"
       - name: 計算判斷並抓新聞
-        run: python crawler/build.py
+        run: python crawler/build.py ${{ github.event_name == 'push' && '--no-news' || '' }}   # 只改程式時沿用已抓的新聞
       - name: 存起來給明天用
         uses: actions/cache/save@v6
         with:

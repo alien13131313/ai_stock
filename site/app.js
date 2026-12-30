@@ -10,6 +10,7 @@ const store = {
 };
 const FEE = 0.001425, TAX = etf => etf ? 0.001 : 0.003;
 let IDX, tab = 'lt', mode = 'd', cur = null, listKind = 'lt', listMax = 15;
+const SORT = {ok: '符合條件多的在前', lo: '股價低到高', hi: '股價高到低'};
 const shards = {};
 const budget = () => Math.max(0, Number(store.get('budget', 3000)) || 0), minFee = () => Number(store.get('minfee', 1));
 const fee = amt => Math.max(minFee(), Math.floor(amt * FEE));
@@ -53,14 +54,18 @@ const row = (s, k) => `<a class="row" href="#${s[0]}"><span><b>${esc(s[1])}</b> 
 function home() {
   cur = null; document.title = '台股判斷小幫手';
   const col = {lt: 4, dt: 5, st: 6}[listKind], sc = {lt: 7, dt: 8, st: 9}[listKind];
-  const list = IDX.stocks.filter(s => s[col] === 'y').sort((a, b) => b[sc] - a[sc] || b[10] - a[10]);
+  const sort = SORT[store.get('sort', 'ok')] ? store.get('sort', 'ok') : 'ok';
+  const list = IDX.stocks.filter(s => s[col] === 'y').sort((a, b) => sort === 'lo' ? a[2] - b[2] : sort === 'hi' ? b[2] - a[2] : b[sc] - a[sc] || b[10] - a[10]);
+  const afford = list.filter(s => s[2] + fee(s[2]) <= budget()).length;
   const fav = store.get('fav', []).map(c => IDX.stocks.find(s => s[0] === c)).filter(Boolean);
   const intro = {lt: '賺錢穩、年年配息、價格沒有太貴的股票。', dt: '量大、震幅夠、可以當天賣掉的股票。只代表「適合拿來當沖」，不代表明天會漲。', st: '照林恩如規則，六條都過、適合用零股放幾天到幾週的股票。'}[listKind];
   view.innerHTML = `
   ${fav.length ? `<section class="card"><h2>我的收藏</h2>${fav.map(s => row(s, listKind)).join('')}</section>` : ''}
   <section class="card"><h2>今天符合條件的股票</h2>
     <div class="seg">${Object.keys(KIND).map(k => `<button data-list="${k}" aria-pressed="${k === listKind}">${KIND[k]}</button>`).join('')}</div>
-    <p class="muted">${intro}共 ${list.length} 檔，符合條件多的排前面。</p>
+    <p class="muted">${intro}</p>
+    <div class="bar"><span>共 <b>${list.length}</b> 檔${listKind === 'dt' ? '' : `，預算 ${fmt(budget(), 0)} 元至少買得起 1 股的有 <b>${afford}</b> 檔`}</span>
+    <label>排序<select id="sort">${Object.entries(SORT).map(([k, t]) => `<option value="${k}" ${k === sort ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
     ${list.slice(0, listMax).map(s => row(s, listKind)).join('') || '<p>今天沒有符合的，沒有就不要硬買。</p>'}
     ${list.length > listMax ? '<button class="more" id="more">再看 15 檔</button>' : ''}</section>
   <section class="card"><h2>我的設定</h2>${settings()}<p class="muted">用來算買得起幾股、會賠多少。只存在這支手機或這台電腦裡。</p></section>`;
@@ -181,6 +186,8 @@ view.addEventListener('click', e => {
 view.addEventListener('change', e => {
   if (e.target.id === 'budget') store.set('budget', Number(e.target.value) || 0);
   if (e.target.id === 'minfee') store.set('minfee', Number(e.target.value));
+  if (e.target.id === 'sort') { store.set('sort', e.target.value); listMax = 15; }
+  if (!cur) { home(); view.querySelector('#' + e.target.id)?.focus({preventScroll: true}); }
 });
 let rw = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== rw) { rw = innerWidth; draw(); } });
