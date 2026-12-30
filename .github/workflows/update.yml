@@ -2,8 +2,11 @@ name: 每日更新股票資料
 
 on:
   schedule:
-    - cron: "37 10 * * 1-5"   # 台灣時間週一到週五 18:37
-    - cron: "37 13 * * 1-5"   # 21:37 再跑一次，因為當沖統計有時比較晚公布
+    # 台灣時間週一到週五，GitHub 有時會晚幾分鐘
+    - cron: "47 6 * * 1-5"    # 14:47 收盤後，先更新股價
+    - cron: "37 7 * * 1-5"    # 15:37 補抓比較晚公布的股價
+    - cron: "37 10 * * 1-5"   # 18:37 本益比
+    - cron: "37 13 * * 1-5"   # 21:37 當沖統計
   workflow_dispatch:          # 也可以在 Actions 頁面手動按
   push:
     branches: [main]
@@ -37,8 +40,8 @@ jobs:
           path: cache
           key: stock-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: stock-
-      - name: 第一次執行時，用附上的歷史資料
-        run: test -f cache/end.json || tar -xf seed.tar.xz
+      - name: 缺少的歷史資料用附上的補齊
+        run: tar -xf seed.tar.xz --skip-old-files
       - name: 爬蟲
         run: python crawler/fetch.py || echo "::warning::這次抓不到新資料，網站會沿用上次的資料日期"
       - name: 計算判斷並抓新聞

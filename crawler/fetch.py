@@ -24,6 +24,7 @@ TWO = "https://openapi.twse.com.tw/v1"
 TP = "https://www.tpex.org.tw"
 TPO = TP + "/openapi/v1"
 DAILY_WEEKS, TOTAL_WEEKS, PE_YEARS = 26, 156, 6
+DIV_YEARS = 10
 PAUSE = {"twse": 3.0, "tpex": 1.0}
 WORKERS = {"twse": 1, "tpex": 3}
 MARKETS = ("twse", "tpex")
@@ -103,6 +104,8 @@ def px(mk, d):
     x = load(p)
     if x is None:
         x = quotes(mk, d)
+        if len(x) < 500:        # 休市，或正在公布、還不完整
+            x = {}
         # 最近幾天的空資料可能只是還沒公布，不要記成休市
         if x or (today() - d).days > 4:
             save(p, x)
@@ -138,6 +141,23 @@ def pe(mk, year):
     time.sleep(PAUSE[mk])
 
 
+def dividends(mk, year):
+    """整年的除權息紀錄。過去的年份抓一次就不會再變。"""
+    p = f"{C}/ex/{mk}_{year}.json"
+    if os.path.exists(p):
+        return
+    if mk == "twse":
+        j = get_json(TW + "/exRight/TWT49U", {"startDate": f"{year}0101", "endDate": f"{year}1231", "response": "json"})
+        data = j.get("data") or []
+    else:
+        j = get_json(TP + "/www/zh-tw/bulletin/exDailyQ", {"startDate": f"{year}/01/01", "endDate": f"{year}/12/31", "response": "json"})
+        data = j["tables"][0]["data"]
+    if len(data) < 200:
+        raise RuntimeError(f"{mk} {year} 除權息資料太少：{len(data)}")
+    save(p, [[str(x).strip() for x in r[:9]] for r in data])
+    time.sleep(PAUSE[mk])
+
+
 def history(mk, end):
     monday = end - timedelta(end.weekday())
 
@@ -154,6 +174,8 @@ def history(mk, end):
         list(ex.map(week, range(TOTAL_WEEKS)))
     for y in range(end.year - PE_YEARS, end.year):
         pe(mk, y)
+    for y in range(end.year - DIV_YEARS + 1, end.year):
+        dividends(mk, y)
     print(mk, "歷史資料完成", flush=True)
 
 
@@ -164,10 +186,11 @@ def latest(end):
         "twse": {
             "pe_twse": (TW + "/afterTrading/BWIBBU_d", {"date": ds, "selectType": "ALL", "response": "json"}),
             "dt_twse": (TW + "/dayTrading/TWTB4U", {"date": ds, "selectType": "All", "response": "json"}),
-            "ex_twse": (TW + "/exRight/TWT49U", {"startDate": f"{end - timedelta(1100):%Y%m%d}", "endDate": ds, "response": "json"}),
-            "red_twse": (TW + "/reducation/TWTAUU", {"startDate": f"{end - timedelta(1100):%Y%m%d}", "endDate": ds, "response": "json"}),
-            "par_twse": (TW + "/change/TWTB8U", {"startDate": f"{end - timedelta(1100):%Y%m%d}", "endDate": ds, "response": "json"}),
-            "etfsplit_twse": (TW + "/split/TWTCAU", {"startDate": f"{end - timedelta(1100):%Y%m%d}", "endDate": ds, "response": "json"}),
+            "ex_twse": (TW + "/exRight/TWT49U", {"startDate": f"{end.year}0101", "endDate": ds, "response": "json"}),
+            "red_twse": (TW + "/reducation/TWTAUU", {"startDate": f"{end.year - DIV_YEARS + 1}0101", "endDate": ds, "response": "json"}),
+            "par_twse": (TW + "/change/TWTB8U", {"startDate": f"{end.year - DIV_YEARS + 1}0101", "endDate": ds, "response": "json"}),
+            "etfsplit_twse": (TW + "/split/TWTCAU", {"startDate": f"{end.year - DIV_YEARS + 1}0101", "endDate": ds, "response": "json"}),
+            "pre_twse": (TWO + "/exchangeReport/TWT48U_ALL", None),
             "punish_twse": (TWO + "/announcement/punish", None),
             "cmode_twse": (TWO + "/exchangeReport/TWT85U", None),
             "info_twse": (TWO + "/opendata/t187ap03_L", None),
@@ -179,9 +202,10 @@ def latest(end):
         "tpex": {
             "dt_tpex": (TP + "/www/zh-tw/intraday/stat", {"date": sl, "type": "Daily", "response": "json"}),
             "pe_tpex": (TP + "/www/zh-tw/afterTrading/peQryDate", {"date": sl, "response": "json"}),
-            "ex_tpex": (TP + "/www/zh-tw/bulletin/exDailyQ", {"startDate": f"{end - timedelta(1100):%Y/%m/%d}", "endDate": sl, "response": "json"}),
-            "red_tpex": (TP + "/www/zh-tw/bulletin/revivt", {"startDate": f"{end - timedelta(1100):%Y/%m/%d}", "endDate": sl, "response": "json"}),
-            "par_tpex": (TP + "/www/zh-tw/bulletin/pvChgRslt", {"startDate": f"{end - timedelta(1100):%Y/%m/%d}", "endDate": sl, "response": "json"}),
+            "ex_tpex": (TP + "/www/zh-tw/bulletin/exDailyQ", {"startDate": f"{end.year}/01/01", "endDate": sl, "response": "json"}),
+            "red_tpex": (TP + "/www/zh-tw/bulletin/revivt", {"startDate": f"{end.year - DIV_YEARS + 1}/01/01", "endDate": sl, "response": "json"}),
+            "par_tpex": (TP + "/www/zh-tw/bulletin/pvChgRslt", {"startDate": f"{end.year - DIV_YEARS + 1}/01/01", "endDate": sl, "response": "json"}),
+            "pre_tpex": (TPO + "/tpex_exright_prepost", None),
             "punish_tpex": (TPO + "/tpex_disposal_information", None),
             "cmode_tpex": (TPO + "/tpex_cmode", None),
             "info_tpex": (TPO + "/mopsfin_t187ap03_O", None),
@@ -194,9 +218,16 @@ def latest(end):
 
     def run(mk):
         for name, (url, params) in jobs[mk].items():
+            # 財報、營收這些一天抓一次就夠，減少對官方網站的負擔
+            if stamps.get(name) == f"{today()} {end}" and name.split("_")[0] not in ("pe", "dt", "punish", "cmode", "ann", "pre"):
+                continue
             try:
-                save(f"{C}/day/{name}.json", get_json(url, params, tries=4))
-                stamps[name] = str(today())
+                j = get_json(url, params, tries=4)
+                if not complete(name, j):
+                    print(name, "今天的還沒公布，先沿用前一天的", flush=True)
+                    continue
+                save(f"{C}/day/{name}.json", j)
+                stamps[name] = f"{today()} {end}"
             except RuntimeError as e:
                 print("警告：", name, e, flush=True)
             time.sleep(PAUSE[mk])
@@ -206,23 +237,14 @@ def latest(end):
     save(f"{C}/day/_stamps.json", stamps)
 
 
-def ready(d):
-    """股價先公布，本益比和當沖統計比較晚。四份都有了才算這天的資料齊全。"""
-    ds, sl = f"{d:%Y%m%d}", f"{d:%Y/%m/%d}"
-    for url, p, i in (
-        (TW + "/afterTrading/BWIBBU_d", {"date": ds, "selectType": "ALL", "response": "json"}, None),
-        (TW + "/dayTrading/TWTB4U", {"date": ds, "selectType": "All", "response": "json"}, 1),
-        (TP + "/www/zh-tw/afterTrading/peQryDate", {"date": sl, "response": "json"}, 0),
-        (TP + "/www/zh-tw/intraday/stat", {"date": sl, "type": "Daily", "response": "json"}, 1),
-    ):
-        j = get_json(url, p)
-        time.sleep(1.5)
+def complete(name, j):
+    """本益比和當沖統計比股價晚公布。還沒公布齊全時回傳 False，就先沿用前一天的。"""
+    if name.startswith("pe_"):
+        t = j.get("data") or (j.get("tables") or [{}])[0].get("data") or []
+        return len(t) > 300
+    if name.startswith("dt_"):          # 第一張表是全市場合計，合計出來才算完成
         t = j.get("tables") or []
-        data = j.get("data") if i is None else (t[i].get("data") if len(t) > i else None)
-        # 當沖統計的第一張表是全市場合計，合計出來才代表當天統計完成
-        if not data or len(data) < 300 or (i == 1 and not t[0].get("data")):
-            print(d, "資料還沒公布齊全，改用前一個交易日", flush=True)
-            return False
+        return len(t) > 1 and bool(t[0].get("data")) and len(t[1].get("data") or []) > 300
     return True
 
 
@@ -246,7 +268,7 @@ def parallel(fn, *args):
 def main():
     d = today()
     for _ in range(15):
-        if d.weekday() < 5 and px("twse", d) and px("tpex", d) and ready(d):
+        if d.weekday() < 5 and px("twse", d) and px("tpex", d):
             break
         d -= timedelta(1)
     else:

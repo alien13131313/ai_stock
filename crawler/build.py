@@ -8,7 +8,7 @@ import re
 import shutil
 import statistics
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import judge
 import news
@@ -22,6 +22,11 @@ def roc(s):
     """1151230、115/12/30、115年12月30日 → date"""
     m = re.fullmatch(r"(\d{2,3})\D?(\d{2})\D?(\d{2})\D?", str(s).strip())
     return date(int(m[1]) + 1911, int(m[2]), int(m[3])) if m else None
+
+
+def roc_or_ad(s):
+    """20261229 → date"""
+    return date(int(s[:4]), int(s[4:6]), int(s[6:8])) if s and len(s) == 8 else None
 
 
 def rows(name, i=0):
@@ -48,31 +53,58 @@ CODE = ("公司代號", "SecuritiesCompanyCode", "Code")
 
 def adjustments():
     """分割、減資、面額變更、配股：讓前後股價可以比較。現金股利不調整（和一般看盤軟體的預設相同）。"""
-    adj, divs = {}, {}
+    adj, divs, split = {}, {}, {}
+    ex = {m: [r for p in sorted(glob.glob(f"{C}/ex/{m}_*.json")) for r in load(p)] + rows(f"ex_{m}") for m in ("twse", "tpex")}
+    ex = {m: list({(r[0].strip(), r[1].strip()): r for r in v}.values()) for m, v in ex.items()}     # 同一筆只算一次
     for n in ("red_twse", "par_twse", "red_tpex", "par_tpex"):
         for r in rows(n):
             d, p, q = roc(r[0]), num(r[3]), num(r[4])
             if d and p and q:
                 adj.setdefault(r[1].strip(), {})[d] = q / p
+                if n.startswith("par"):
+                    split.setdefault(r[1].strip(), {})[d] = q / p
     for r in rows("etfsplit_twse"):
         d, p, q = roc(r[0]), num(r[4]), num(r[5])
         if d and p and q:
-            adj.setdefault(r[1].strip(), {})[d] = q / p
-    for r in rows("ex_twse"):
+            adj.setdefault(r[1].strip(), {})[d] = split.setdefault(r[1].strip(), {})[d] = q / p
+    for r in ex["twse"]:
         c, d, p, q, v = r[1].strip(), roc(r[0]), num(r[3]), num(r[4]), num(r[5])
         if d and p and q:
             if "權" in r[6]:
                 adj.setdefault(c, {}).setdefault(d, q / p)
-            else:
-                divs.setdefault(c, []).append((d, v or 0))
-    for r in rows("ex_tpex"):
+            if v:       # 證交所的「權息」只給合計，拆不出現金和配股
+                divs.setdefault(c, []).append((d, v, {"息": "現金", "權": "除權"}.get(r[6].strip(), "權息合計"), p))
+    for r in ex["tpex"]:
         c, d, p, q = r[1].strip(), roc(r[0]), num(r[3]), num(r[4])
         if d and p and q:
             if (num(r[5]) or 0) > 0:
                 adj.setdefault(c, {}).setdefault(d, q / p)
-            else:
-                divs.setdefault(c, []).append((d, num(r[6]) or 0))
-    return adj, divs
+                divs.setdefault(c, []).append((d, num(r[5]), "除權", p))
+            if (num(r[6]) or 0) > 0:
+                divs.setdefault(c, []).append((d, num(r[6]), "現金", p))
+    return adj, {c: sorted(v, key=lambda x: x[0]) for c, v in divs.items()}, split
+
+
+def dividend_table(ev, sp, a, adj):
+    """[除息日, 每股金額(換算成現在的股數), 種類, 除息前股價, 填息天數]。填息天數：None 太久以前算不出來，-1 還沒填息"""
+    out = []
+    for d, v, kind, p in ev:
+        k = _prod(x for e, x in sp.items() if e > d)
+        fill = None
+        if a[0][0] <= d and kind == "現金":
+            goal = p * _prod(x for e, x in adj.items() if e > d)
+            fill = next(((r[0] - d).days for r in a if r[0] >= d and r[4] >= goal * 0.9999), -1)
+        out.append([str(d), round(v * k, 4), kind, r2(p * k), fill])
+    return out[::-1]
+
+
+def upcoming(end):
+    up = {}
+    for r in dicts("pre_twse"):
+        up[g(r, "Code")] = (roc(r["Date"]), num(r.get("CashDividend")), r["Exdividend"])
+    for r in dicts("pre_tpex"):
+        up[g(r, *CODE)] = (roc(r["ExRrightsExDividendDate"]), num(r.get("CashDividend")), r["ExRrightsExDividend"])
+    return {c: [str(d), v or None, k] for c, (d, v, k) in up.items() if d and d > end}
 
 
 def pivots(a, k, high):
@@ -224,7 +256,8 @@ def explain(s):
 
 def main():
     end = date.fromisoformat(load(f"{C}/end.json"))
-    adj, divs = adjustments()
+    adj, divs, split = adjustments()
+    up = upcoming(end)
     px, nm, mk = load_prices(adj, end)
     pun, alt = restrict(end)
 
@@ -241,8 +274,9 @@ def main():
         a, b = num(g(r, "資產總計", "資產總額")), num(g(r, "負債總計", "負債總額"))
         if a and b is not None:
             debt[g(r, *CODE)] = b / a * 100
-    dt = {}
+    dt, dt_day = {}, {}
     for n in ("dt_twse", "dt_tpex"):
+        dt_day[n[3:]] = roc_or_ad(load(f"{C}/day/{n}.json", {}).get("date"))
         for r in rows(n, 1):
             dt[r[0].strip()] = (r[2].strip(), (num(r[3]) or 0) / 1000)
 
@@ -252,6 +286,7 @@ def main():
     for r in rows("pe_twse"):
         c, y = num(r[2]), num(r[3])
         now[r[0].strip()] = [c, num(r[5]), y, num(r[6]), c * y / 100 if c and y is not None else None]
+    pe_day = roc(((load(f"{C}/day/pe_tpex.json", {}).get("tables") or [{}])[0]).get("date") or "")
     for r in rows("pe_tpex"):
         now[r[0].strip()] = [None, num(r[2]), num(r[5]), num(r[6]), num(r[3])]
     if len(now) < 1000 or len(dt) < 1000 or len(info) < 1000:
@@ -281,11 +316,12 @@ def main():
         s.update(code=c, name=name, etf=etf, market="上市" if mk[c] == "twse" else "上櫃",
                  punish=pun.get(c), altered=alt.get(c), dt_ok=c in dt, dt_note=dt.get(c, ("", 0))[0],
                  dt_ratio=None, dt_tax=0.001 if etf else 0.0015)
-        vol = s["day"][-1][5]
+        # 當沖統計可能還是前一天的，要除以同一天的成交量
+        vol = next((r[5] for r in s["day"] if r[0] == dt_day[mk[c]]), 0)
         if c in dt and vol:
             s["dt_ratio"] = min(100, dt[c][1] / vol * 100)
         if etf:
-            dv = divs.get(c, [])
+            dv = [x[:2] for x in divs.get(c, []) if x[2] == "現金"]
             ev = adj.get(c, {})
             # 分割前配的息要換算成現在的單位
             dv = [(d, v * _prod(k for e, k in ev.items() if e > d)) for d, v in dv]
@@ -308,6 +344,10 @@ def main():
                     pes.append(r[1])
                 dh.append((y, r[4]))
             n_ = now.get(c)
+            if n_:      # 本益比等數字若是前一天的，用今天的股價換算
+                was = n_[0] or next((r[4] for r in s["day"] if r[0] == pe_day), None)
+                k = s["close"] / was if was else 1
+                n_ = [s["close"], n_[1] and n_[1] * k, n_[2] and n_[2] / k, n_[3] and n_[3] * k, n_[4]]
             s.update(eps_hist=eh, div_hist=dh, loss_years=loss, fin=info[c][1] == "17",
                      pe=n_ and n_[1], pb=n_ and n_[3], loss_now=bool(n_ and n_[1] is None),
                      pe_med=statistics.median(pes[-5:]) if len(pes) >= 3 else None,
@@ -316,6 +356,7 @@ def main():
             s["yield"] = n_ and n_[2]
             s["roe"] = s["pb"] / s["pe"] * 100 if s["pe"] and s["pb"] else None
             lt = judge.long_stock(s)
+        s["divs"], s["up"] = dividend_table(divs.get(c, []), split.get(c, {}), a, adj.get(c, {})), up.get(c)
         s["J"] = {"lt": lt, "dt": judge.day_trade(s), "st": judge.short_term(s)}
         res[c] = s
     if len(res) < 1500:
@@ -360,7 +401,7 @@ def write(res, N, ann, end):
         items.sort(key=lambda n: (n["in"], n["d"]), reverse=True)
         shards.setdefault(c[-2:], {})[c] = {
             "name": s["name"], "market": s["market"], "etf": s["etf"], "close": r2(s["close"]), "chg": r2(s["chg"]),
-            "J": J, "stops": [[a, r2(b)] for a, b in s["stops"]], "talk": explain(s),
+            "J": J, "stops": [[a, r2(b)] for a, b in s["stops"]], "talk": explain(s), "divs": s["divs"], "up": s["up"],
             "d": [[f"{r[0]:%y%m%d}", *(r2(x) for x in r[1:5]), round(r[5])] for r in s["day"]],
             "line": s["line"] and [s["line"][0], r2(s["line"][1]), s["line"][2], r2(s["line"][3])], "lows": s["lows"],
             "w": [f"{s['wk'][0][0]:%Y-%m-%d}", [r2(x) for x in w]],
@@ -370,7 +411,7 @@ def write(res, N, ann, end):
                       *(round(J[k]["ok"] / max(1, J[k]["n"]) * 100) for k in ("lt", "dt", "st")), round(s["val5"], 1), int(s["etf"])])
     for k, v in shards.items():
         save(f"{OUT}/data/{k}.json", v)
-    save(f"{OUT}/data/index.json", {"date": str(end), "stocks": index})
+    save(f"{OUT}/data/index.json", {"date": str(end), "updated": f"{datetime.now(timezone(timedelta(hours=8))):%m/%d %H:%M}", "stocks": index})
     cnt = {k: sum(r[i] == "y" for r in index) for k, i in (("存股", 4), ("當沖", 5), ("短線", 6))}
     print(f"完成：{len(index)} 檔，資料日期 {end}，適合：{cnt}，有新聞 {len(N)} 檔、有公告 {len(ann)} 檔")
 

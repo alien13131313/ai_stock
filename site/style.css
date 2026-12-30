@@ -41,7 +41,7 @@ p{margin:6px 0}
 .key{font-size:.75rem;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:0 5px;margin-left:6px;white-space:nowrap}
 .money{background:var(--bg);border-radius:10px;padding:12px;margin:12px 0}
 .set{display:grid;grid-template-columns:1fr 1fr;gap:10px}.set label{font-size:.875rem;color:var(--muted)}.set input,.set select{color:var(--ink);margin-top:3px;font-size:1rem}
-.seg{display:flex;gap:6px;margin:0 0 8px}.seg button{border:1px solid var(--line);background:none;border-radius:8px;padding:5px 12px;cursor:pointer}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}.seg button{border:1px solid var(--line);background:none;border-radius:8px;padding:5px 12px;cursor:pointer}
 .seg button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.8125rem;color:var(--muted)}.legend i{display:inline-block;width:16px;height:0;border-top:3px solid;vertical-align:middle;margin-right:5px}
 #chart{position:relative;touch-action:pan-y}#chart svg{display:block;width:100%}
@@ -57,3 +57,7 @@ table{width:100%;border-collapse:collapse;font-size:.875rem;font-variant-numeric
 summary{cursor:pointer;padding:4px 0;color:var(--accent)}
 .more{width:100%;padding:10px;border:1px solid var(--line);background:none;border-radius:10px;cursor:pointer;margin-top:8px}
 .bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 14px;margin:10px 0}.bar label{display:flex;align-items:center;gap:8px;white-space:nowrap}.bar select{width:auto;padding:8px 10px}
+#date{text-align:right;line-height:1.4}.live{font-size:.875rem}
+.yrs{margin:12px 0}.yrs div{display:grid;grid-template-columns:44px minmax(0,1fr) 84px;gap:8px;align-items:center;font-size:.875rem;font-variant-numeric:tabular-nums;padding:2px 0}.yrs i{height:14px;background:var(--accent);border-radius:0 4px 4px 0;min-width:0}.yrs b{text-align:right;font-weight:500}.yrs span{color:var(--muted)}
+.keyf{display:flex;gap:8px}.keyf .more{width:auto;margin:0;white-space:nowrap;padding:10px 18px}ol{padding-left:22px}td small{color:var(--muted)}
+td.nw{white-space:nowrap!important}
